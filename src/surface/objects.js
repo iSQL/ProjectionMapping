@@ -1,0 +1,208 @@
+// Drawable interactive objects on a surface. The active tool (dashboard
+// palette) decides what a click-drag creates:
+//   obstacle — masks a real-world item; solid, runners jump over it.
+//              Invisible in simulation mode.
+//   ladder   — runners climb it upward. Always visible (lit element).
+//   stairs   — stepped ramp runners hop up/down. Ascends in drag direction.
+//   portal   — teleporter; portals pair up in draw order (1st+2nd, 3rd+4th…),
+//              pairs can span surfaces.
+//   jumppad  — launches runners upward when they walk over it.
+//
+// DOM divs provide editor affordances (selection, move, resize); the pretty
+// neon visuals are drawn on the surface canvas each frame.
+
+import { getState } from '../state.js';
+
+const MIN_SIZE = 12;
+
+// Global across all surfaces so portal draw-order pairing spans surfaces.
+let seqCounter = 1;
+
+export function bumpSeq(to) {
+  seqCounter = Math.max(seqCounter, to);
+}
+
+// Stairs are simulated and drawn as N step rectangles rising in data.dir.
+export function stairStepRects(obj) {
+  const n = Math.max(3, Math.min(12, Math.round(obj.w / 26)));
+  const stepW = obj.w / n;
+  const rects = [];
+  for (let i = 0; i < n; i++) {
+    const rise = (obj.h * (i + 1)) / n;
+    const xi = obj.data.dir >= 0 ? obj.x + i * stepW : obj.x + obj.w - (i + 1) * stepW;
+    rects.push({ x: xi, y: obj.y + obj.h - rise, w: stepW, h: rise });
+  }
+  return rects;
+}
+
+export class ObjectManager {
+  constructor(layerEl, warp, { onChange }) {
+    this.layerEl = layerEl;
+    this.warp = warp;
+    this.onChange = onChange;
+    this.objects = []; // { seq, type, x, y, w, h, data, el }
+    this.selected = null;
+
+    this.initDraw();
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Delete' || e.code === 'Backspace') {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        this.deleteSelected();
+      }
+    });
+  }
+
+  initDraw() {
+    this.layerEl.addEventListener('pointerdown', (e) => {
+      if (document.body.classList.contains('sim-mode')) return;
+      if (e.target !== this.layerEl) return; // objects handle their own drags
+      e.preventDefault();
+      this.select(null);
+
+      const type = getState().tool;
+      const start = this.warp.toStageSpace(e.clientX, e.clientY);
+      const obj = this.add({ type, x: start.x, y: start.y, w: 0, h: 0, data: {} }, false);
+      this.layerEl.setPointerCapture(e.pointerId);
+      let lastX = start.x;
+
+      const move = (ev) => {
+        const p = this.warp.toStageSpace(ev.clientX, ev.clientY);
+        lastX = p.x;
+        obj.x = Math.min(start.x, p.x);
+        obj.y = Math.min(start.y, p.y);
+        obj.w = Math.abs(p.x - start.x);
+        obj.h = Math.abs(p.y - start.y);
+        this.position(obj);
+      };
+      const up = () => {
+        this.layerEl.removeEventListener('pointermove', move);
+        this.layerEl.removeEventListener('pointerup', up);
+        if (obj.w < MIN_SIZE || obj.h < MIN_SIZE) {
+          this.remove(obj);
+        } else {
+          if (type === 'stairs') obj.data.dir = lastX >= start.x ? 1 : -1;
+          this.select(obj);
+          this.notify();
+        }
+      };
+      this.layerEl.addEventListener('pointermove', move);
+      this.layerEl.addEventListener('pointerup', up);
+    });
+  }
+
+  add(props, notify = true) {
+    const el = document.createElement('div');
+    el.className = `obj obj-${props.type}`;
+    const grip = document.createElement('div');
+    grip.className = 'grip';
+    el.appendChild(grip);
+    this.layerEl.appendChild(el);
+
+    const obj = {
+      seq: props.seq ?? seqCounter++,
+      ...props,
+      data: { ...(props.data ?? {}) },
+      el,
+    };
+    // Visible in simulation mode? Obstacles mask real objects, so they
+    // default to hidden; everything else is projected content.
+    obj.data.simVisible ??= obj.type !== 'obstacle';
+    bumpSeq(obj.seq + 1);
+    this.objects.push(obj);
+    this.position(obj);
+
+    // Move by dragging the body.
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target === grip) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.select(obj);
+      el.setPointerCapture(e.pointerId);
+      const startP = this.warp.toStageSpace(e.clientX, e.clientY);
+      const orig = { x: obj.x, y: obj.y };
+      const move = (ev) => {
+        const p = this.warp.toStageSpace(ev.clientX, ev.clientY);
+        obj.x = orig.x + (p.x - startP.x);
+        obj.y = orig.y + (p.y - startP.y);
+        this.position(obj);
+      };
+      const up = () => {
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerup', up);
+        this.notify();
+      };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+    });
+
+    // Resize by dragging the corner grip.
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.select(obj);
+      grip.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        const p = this.warp.toStageSpace(ev.clientX, ev.clientY);
+        obj.w = Math.max(MIN_SIZE, p.x - obj.x);
+        obj.h = Math.max(MIN_SIZE, p.y - obj.y);
+        this.position(obj);
+      };
+      const up = () => {
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        this.notify();
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+    });
+
+    if (notify) this.notify();
+    return obj;
+  }
+
+  position(obj) {
+    obj.el.style.left = `${obj.x}px`;
+    obj.el.style.top = `${obj.y}px`;
+    obj.el.style.width = `${obj.w}px`;
+    obj.el.style.height = `${obj.h}px`;
+  }
+
+  select(obj) {
+    this.selected?.el.classList.remove('selected');
+    this.selected = obj;
+    obj?.el.classList.add('selected');
+    this.onSelect?.(obj);
+  }
+
+  deleteSelected() {
+    if (!this.selected) return;
+    this.remove(this.selected);
+    this.selected = null;
+    this.notify();
+  }
+
+  remove(obj) {
+    obj.el.remove();
+    this.objects = this.objects.filter((o) => o !== obj);
+  }
+
+  serialize() {
+    return this.objects.map(({ seq, type, x, y, w, h, data }) => ({
+      seq, type, x, y, w, h, data: { ...data },
+    }));
+  }
+
+  load(list) {
+    this.select(null);
+    for (const o of [...this.objects]) this.remove(o);
+    for (const o of list || []) {
+      if (o.w >= MIN_SIZE && o.h >= MIN_SIZE) this.add({ ...o }, false);
+    }
+    this.notify();
+  }
+
+  notify() {
+    this.onChange(this.objects);
+  }
+}

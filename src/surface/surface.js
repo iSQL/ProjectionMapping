@@ -1,0 +1,208 @@
+// One projection surface: a quad-warped design-resolution stage holding a
+// render canvas, an interactive-object layer, and its own physics world.
+
+import { QuadWarp } from './quadWarp.js';
+import { ObjectManager } from './objects.js';
+import { SurfacePhysics, RUNNER_H } from './physics.js';
+import { computePose, drawPose2D } from '../stickFigure.js';
+import { stairStepRects } from './objects.js';
+
+export class Surface {
+  constructor(root, { w, h, labelPrefix = '', viewRect = null, leftOpen = false, rightOpen = false, onChanged, warpOpts = {} }) {
+    this.w = w;
+    this.h = h;
+    this.onChanged = onChanged;
+
+    // DOM: <stage(warped)> canvas + object layer + align frame </stage> plus
+    // an unwarped editor-only layer for the corner handles.
+    this.stageEl = document.createElement('div');
+    this.stageEl.className = 'warp-stage';
+    this.stageEl.style.width = `${w}px`;
+    this.stageEl.style.height = `${h}px`;
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.canvas.className = 'surface-canvas';
+
+    this.objectLayer = document.createElement('div');
+    this.objectLayer.className = 'object-layer';
+
+    const frame = document.createElement('div');
+    frame.className = 'align-frame editor-only';
+    if (labelPrefix) {
+      const tag = document.createElement('div');
+      tag.className = 'surface-tag';
+      tag.textContent = labelPrefix.replace(/[^A-Z0-9]/gi, '');
+      frame.appendChild(tag);
+    }
+
+    this.stageEl.append(this.canvas, this.objectLayer, frame);
+
+    this.handleLayer = document.createElement('div');
+    this.handleLayer.className = 'handle-layer editor-only';
+
+    root.append(this.stageEl, this.handleLayer);
+
+    this.ctx = this.canvas.getContext('2d');
+    this.physics = new SurfacePhysics({ w, h, leftOpen, rightOpen });
+    this.warp = new QuadWarp(this.stageEl, this.handleLayer, { w, h, labelPrefix, viewRect, ...warpOpts });
+    this.warp.onChange = () => onChanged?.();
+    this.objects = new ObjectManager(this.objectLayer, this.warp, {
+      onChange: (objs) => {
+        this.physics.setObjects(objs);
+        onChanged?.();
+      },
+    });
+  }
+
+  step(dtMs, hooks) {
+    this.physics.step(dtMs, hooks);
+  }
+
+  render(timeMs) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.w, this.h);
+
+    const sim = document.body.classList.contains('sim-mode');
+    for (const o of this.objects.objects) {
+      if (sim && o.data.simVisible === false) continue;
+      drawObject(ctx, o, timeMs, sim);
+    }
+
+    for (const r of this.physics.runners) {
+      const { body } = r;
+      const pose = computePose({
+        phase: r.phase,
+        airborne: r.mode === 'jump',
+        mode: r.mode,
+        height: RUNNER_H + 14,
+      });
+      drawPose2D(ctx, pose, body.position.x, body.position.y + RUNNER_H / 2, r.dir, r.color);
+    }
+  }
+
+  getLayout() {
+    return {
+      quad: this.warp.getCorners(),
+      objects: this.objects.serialize(),
+    };
+  }
+
+  setLayout(layout) {
+    if (layout?.quad) this.warp.setCorners(layout.quad);
+    if (layout?.objects) this.objects.load(layout.objects);
+  }
+}
+
+// ---- neon object visuals (canvas) ------------------------------------------
+// Obstacles are masks of real objects: no canvas visual (their editor look is
+// the DOM rect, hidden in simulation). All interactive elements stay lit.
+
+function drawObject(ctx, o, t, sim) {
+  if (o.type === 'ladder') drawLadder(ctx, o);
+  else if (o.type === 'stairs') drawStairs(ctx, o);
+  else if (o.type === 'portal') drawPortal(ctx, o, t);
+  else if (o.type === 'jumppad') drawJumpPad(ctx, o, t);
+  // Obstacles show as DOM rects in the editor; only when the user opts a
+  // mask into simulation visibility does it get a canvas visual.
+  else if (o.type === 'obstacle' && sim) drawObstacle(ctx, o);
+}
+
+function drawObstacle(ctx, o) {
+  ctx.save();
+  ctx.strokeStyle = '#00ffff';
+  ctx.fillStyle = 'rgba(0, 255, 255, 0.08)';
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = '#00ffff';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.rect(o.x, o.y, o.w, o.h);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawLadder(ctx, o) {
+  ctx.save();
+  ctx.strokeStyle = '#aaff00';
+  ctx.lineWidth = 3;
+  ctx.shadowColor = '#aaff00';
+  ctx.shadowBlur = 8;
+  const x1 = o.x + o.w * 0.22;
+  const x2 = o.x + o.w * 0.78;
+  ctx.beginPath();
+  ctx.moveTo(x1, o.y);
+  ctx.lineTo(x1, o.y + o.h);
+  ctx.moveTo(x2, o.y);
+  ctx.lineTo(x2, o.y + o.h);
+  const rungGap = Math.max(14, o.h / Math.max(2, Math.round(o.h / 18)));
+  for (let y = o.y + rungGap / 2; y < o.y + o.h; y += rungGap) {
+    ctx.moveTo(x1, y);
+    ctx.lineTo(x2, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawStairs(ctx, o) {
+  ctx.save();
+  ctx.strokeStyle = '#ffaa00';
+  ctx.fillStyle = 'rgba(255, 170, 0, 0.08)';
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = '#ffaa00';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  for (const s of stairStepRects(o)) {
+    ctx.rect(s.x, s.y, s.w, s.h);
+  }
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPortal(ctx, o, t) {
+  const color = o.data.color ?? '#888888';
+  const cx = o.x + o.w / 2;
+  const cy = o.y + o.h / 2;
+  const pulse = 0.6 + 0.4 * Math.sin(t / 300 + o.seq);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 16;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, o.w * 0.38, o.h * 0.48, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = pulse;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, o.w * 0.2, o.h * 0.3, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawJumpPad(ctx, o, t) {
+  ctx.save();
+  ctx.strokeStyle = '#ffee00';
+  ctx.lineWidth = 3;
+  ctx.shadowColor = '#ffee00';
+  ctx.shadowBlur = 10;
+  // Base bar.
+  ctx.beginPath();
+  ctx.moveTo(o.x, o.y + o.h);
+  ctx.lineTo(o.x + o.w, o.y + o.h);
+  ctx.stroke();
+  // Rising chevrons.
+  const rise = (t / 500) % 1;
+  for (const k of [0, 0.5]) {
+    const f = (rise + k) % 1;
+    const y = o.y + o.h - f * o.h;
+    ctx.globalAlpha = 1 - f;
+    ctx.beginPath();
+    ctx.moveTo(o.x + o.w * 0.2, y);
+    ctx.lineTo(o.x + o.w * 0.5, y - o.h * 0.18);
+    ctx.lineTo(o.x + o.w * 0.8, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
