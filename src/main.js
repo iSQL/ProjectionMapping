@@ -7,6 +7,7 @@ import { initDashboard, toast } from './ui/dashboard.js';
 import { FigurePanel } from './ui/figurePanel.js';
 import { ObjectPanel } from './ui/objectPanel.js';
 import { PlanesPanel } from './ui/planesPanel.js';
+import { BgPanel } from './ui/bgPanel.js';
 import { Engine2D } from './engine2d/engine2d.js';
 import { Engine3D } from './engine3d/engine3d.js';
 import { saveProfile, loadProfile, applyProfile } from './persistence.js';
@@ -24,7 +25,29 @@ function autoSave() {
   }, 400);
 }
 
-initInput();
+// Zoom the whole active scene: scale every quad corner of the current
+// mode's surfaces around the stage-area center. Glued corners stay glued
+// (all corners scale by the same transform), and the result persists.
+function zoomScene(factor) {
+  const area = document.getElementById('stage-area');
+  const cx = area.clientWidth / 2;
+  const cy = area.clientHeight / 2;
+  const group = getState().mode === '2d' ? engine2d.group : engine3d.group;
+  for (const surf of group.surfaces) {
+    surf.warp.setCorners(
+      surf.warp.getCorners().map(([x, y]) => [
+        cx + (x - cx) * factor,
+        cy + (y - cy) * factor,
+      ])
+    );
+  }
+  autoSave();
+}
+
+initInput({ onZoom: zoomScene });
+document.getElementById('btn-zoom-in').addEventListener('click', () => zoomScene(1.1));
+document.getElementById('btn-zoom-out').addEventListener('click', () => zoomScene(1 / 1.1));
+
 initDashboard({
   onSave: () => saveProfile(engine2d, engine3d, getState().mode),
   onLoad: () => {
@@ -33,8 +56,19 @@ initDashboard({
       applyProfile(payload, engine2d, engine3d);
       figurePanel.rebuild();
       planesPanel.rebuild();
+      bgPanel.rebuild();
     }
     return !!payload;
+  },
+  onExport: () => saveProfile(engine2d, engine3d, getState().mode),
+  onImport: (payload) => {
+    if (!payload || typeof payload !== 'object' || !payload.version) return false;
+    applyProfile(payload, engine2d, engine3d);
+    saveProfile(engine2d, engine3d, payload.mode ?? getState().mode);
+    figurePanel.rebuild();
+    planesPanel.rebuild();
+    bgPanel.rebuild();
+    return true;
   },
 });
 
@@ -47,6 +81,10 @@ const objectPanel = new ObjectPanel(document.getElementById('obj-config'), {
   onChange: autoSave,
 });
 const planesPanel = new PlanesPanel(document.getElementById('planes-config'), engine3d, {
+  onChange: autoSave,
+});
+const bgPanel = new BgPanel(document.getElementById('bg-config'), {
+  groups: { '2d': engine2d.group, '3d': engine3d.group },
   onChange: autoSave,
 });
 
@@ -93,6 +131,7 @@ if (saved) {
   applyProfile(saved, engine2d, engine3d);
   figurePanel.rebuild();
   planesPanel.rebuild();
+  bgPanel.rebuild();
   if (saved.mode === '3d') setMode('3d');
   toast('LAYOUT RESTORED');
 }

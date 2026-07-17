@@ -22,6 +22,18 @@ export function bumpSeq(to) {
   seqCounter = Math.max(seqCounter, to);
 }
 
+// Transform a world point into an object's local (unrotated) frame,
+// centered on the object. Used for sensor overlap tests on rotated objects.
+export function toObjectLocal(obj, x, y) {
+  const a = (-(obj.data.angle ?? 0) * Math.PI) / 180;
+  const dx = x - (obj.x + obj.w / 2);
+  const dy = y - (obj.y + obj.h / 2);
+  return {
+    x: dx * Math.cos(a) - dy * Math.sin(a),
+    y: dx * Math.sin(a) + dy * Math.cos(a),
+  };
+}
+
 // Stairs are simulated and drawn as N step rectangles rising in data.dir.
 export function stairStepRects(obj) {
   const n = Math.max(3, Math.min(12, Math.round(obj.w / 26)));
@@ -84,6 +96,7 @@ export class ObjectManager {
           if (type === 'stairs') obj.data.dir = lastX >= start.x ? 1 : -1;
           this.select(obj);
           this.notify();
+          if (type === 'photo' && !obj.data.src) this.onPhotoRequest?.(obj);
         }
       };
       this.layerEl.addEventListener('pointermove', move);
@@ -166,6 +179,12 @@ export class ObjectManager {
     obj.el.style.top = `${obj.y}px`;
     obj.el.style.width = `${obj.w}px`;
     obj.el.style.height = `${obj.h}px`;
+    const t = [];
+    if (obj.data.angle) t.push(`rotate(${obj.data.angle}deg)`);
+    if (obj.data.flipX || obj.data.flipY) {
+      t.push(`scale(${obj.data.flipX ? -1 : 1}, ${obj.data.flipY ? -1 : 1})`);
+    }
+    obj.el.style.transform = t.join(' ');
   }
 
   select(obj) {

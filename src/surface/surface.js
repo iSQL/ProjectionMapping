@@ -6,12 +6,18 @@ import { ObjectManager } from './objects.js';
 import { SurfacePhysics, RUNNER_H } from './physics.js';
 import { computePose, drawPose2D } from '../stickFigure.js';
 import { stairStepRects } from './objects.js';
+import { getImage, imageReady, pickImage } from '../imageUtil.js';
 
 export class Surface {
   constructor(root, { w, h, labelPrefix = '', viewRect = null, leftOpen = false, rightOpen = false, onChanged, warpOpts = {} }) {
     this.w = w;
     this.h = h;
     this.onChanged = onChanged;
+    // Visual size multiplier for figures on this surface — compensates for
+    // planes whose projected quad is smaller/larger than the others.
+    this.figScale = 1;
+    // Optional background image: { src: dataURL, mode: 'stretch' | 'fill' }.
+    this.bg = null;
 
     // DOM: <stage(warped)> canvas + object layer + align frame </stage> plus
     // an unwarped editor-only layer for the corner handles.
@@ -54,6 +60,19 @@ export class Surface {
         onChanged?.();
       },
     });
+
+    // A freshly drawn photo object immediately asks for its image file.
+    this.objects.onPhotoRequest = async (obj) => {
+      const src = await pickImage();
+      if (src) {
+        obj.data.src = src;
+        this.objects.notify();
+      } else {
+        this.objects.remove(obj);
+        this.objects.select(null);
+        this.objects.notify();
+      }
+    };
   }
 
   step(dtMs, hooks) {
@@ -63,6 +82,8 @@ export class Surface {
   render(timeMs) {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
+
+    if (this.bg?.src) this.drawBackground(ctx);
 
     const sim = document.body.classList.contains('sim-mode');
     for (const o of this.objects.objects) {
@@ -76,9 +97,24 @@ export class Surface {
         phase: r.phase,
         airborne: r.mode === 'jump',
         mode: r.mode,
-        height: RUNNER_H + 14,
+        height: (RUNNER_H + 14) * this.figScale,
       });
       drawPose2D(ctx, pose, body.position.x, body.position.y + RUNNER_H / 2, r.dir, r.color);
+    }
+  }
+
+  drawBackground(ctx) {
+    const img = getImage(this.bg.src);
+    if (!imageReady(img)) return;
+    if (this.bg.mode === 'fill') {
+      // Cover: scale to fill the stage, center-cropping the overflow.
+      const scale = Math.max(this.w / img.naturalWidth, this.h / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      ctx.drawImage(img, (this.w - dw) / 2, (this.h - dh) / 2, dw, dh);
+    } else {
+      // Stretch to the exact stage size.
+      ctx.drawImage(img, 0, 0, this.w, this.h);
     }
   }
 
@@ -86,12 +122,16 @@ export class Surface {
     return {
       quad: this.warp.getCorners(),
       objects: this.objects.serialize(),
+      figScale: this.figScale,
+      bg: this.bg ? { ...this.bg } : null,
     };
   }
 
   setLayout(layout) {
     if (layout?.quad) this.warp.setCorners(layout.quad);
     if (layout?.objects) this.objects.load(layout.objects);
+    if (typeof layout?.figScale === 'number') this.figScale = layout.figScale;
+    if (layout) this.bg = layout.bg ?? null;
   }
 }
 
@@ -100,13 +140,42 @@ export class Surface {
 // the DOM rect, hidden in simulation). All interactive elements stay lit.
 
 function drawObject(ctx, o, t, sim) {
+  const angle = ((o.data.angle ?? 0) * Math.PI) / 180;
+  const flip = o.data.flipX || o.data.flipY;
+  if (angle || flip) {
+    ctx.save();
+    ctx.translate(o.x + o.w / 2, o.y + o.h / 2);
+    if (angle) ctx.rotate(angle);
+    if (flip) ctx.scale(o.data.flipX ? -1 : 1, o.data.flipY ? -1 : 1);
+    ctx.translate(-(o.x + o.w / 2), -(o.y + o.h / 2));
+  }
   if (o.type === 'ladder') drawLadder(ctx, o);
   else if (o.type === 'stairs') drawStairs(ctx, o);
   else if (o.type === 'portal') drawPortal(ctx, o, t);
   else if (o.type === 'jumppad') drawJumpPad(ctx, o, t);
+  else if (o.type === 'photo') drawPhoto(ctx, o, sim);
   // Obstacles show as DOM rects in the editor; only when the user opts a
   // mask into simulation visibility does it get a canvas visual.
   else if (o.type === 'obstacle' && sim) drawObstacle(ctx, o);
+  if (angle || flip) ctx.restore();
+}
+
+function drawPhoto(ctx, o, sim) {
+  const img = o.data.src ? getImage(o.data.src) : null;
+  if (img && imageReady(img)) {
+    ctx.drawImage(img, o.x, o.y, o.w, o.h);
+  } else if (!sim) {
+    // Placeholder frame until an image is chosen/loaded.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.setLineDash([6, 6]);
+    ctx.strokeRect(o.x, o.y, o.w, o.h);
+    ctx.font = '14px Consolas, monospace';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.textAlign = 'center';
+    ctx.fillText('PHOTO', o.x + o.w / 2, o.y + o.h / 2);
+    ctx.restore();
+  }
 }
 
 function drawObstacle(ctx, o) {

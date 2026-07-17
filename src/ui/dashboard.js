@@ -3,7 +3,7 @@
 
 import { setMode, setTool, subscribe } from '../state.js';
 
-export function initDashboard({ onSave, onLoad }) {
+export function initDashboard({ onSave, onLoad, onExport, onImport }) {
   const tab2d = document.getElementById('tab-2d');
   const tab3d = document.getElementById('tab-3d');
 
@@ -29,6 +29,33 @@ export function initDashboard({ onSave, onLoad }) {
   });
   document.getElementById('btn-load').addEventListener('click', () => {
     toast(onLoad() ? 'PROFILE LOADED' : 'NO SAVED PROFILE');
+  });
+
+  // Export the current configuration as a downloadable JSON file.
+  document.getElementById('btn-export').addEventListener('click', () => {
+    const payload = onExport();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `projection-profile-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('PROFILE EXPORTED');
+  });
+
+  // Import a configuration from a JSON file.
+  const fileInput = document.getElementById('import-file');
+  document.getElementById('btn-import').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      toast(onImport(payload) ? 'PROFILE IMPORTED' : 'INVALID PROFILE FILE');
+    } catch {
+      toast('INVALID PROFILE FILE');
+    }
   });
 }
 

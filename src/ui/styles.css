@@ -37,7 +37,7 @@ body {
 }
 
 #sidebar {
-  width: 340px;
+  width: 440px;
   flex-shrink: 0;
   overflow-y: auto;
   background: var(--panel-bg);
@@ -171,6 +171,11 @@ body {
 
 .obj-jumppad {
   border: 1px dashed rgba(255, 238, 0, 0.5);
+  cursor: move;
+}
+
+.obj-photo {
+  border: 1px dashed rgba(255, 255, 255, 0.45);
   cursor: move;
 }
 
@@ -317,11 +322,43 @@ body.sim-mode .obj .grip {
 
 .plane-row {
   display: grid;
-  grid-template-columns: 18px 1fr 1fr;
+  grid-template-columns: 18px 1fr 1fr 92px;
   align-items: center;
   gap: 6px;
   margin: 3px 0;
   font-size: 10px;
+}
+
+.plane-scale,
+.obj-rot-input {
+  width: 52px;
+  font-family: inherit;
+  font-size: 11px;
+  background: #001114;
+  color: var(--neon-yellow);
+  border: 1px solid rgba(255, 238, 0, 0.5);
+  padding: 3px 4px;
+}
+
+.rot-btn {
+  font-family: inherit;
+  font-size: 10px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--neon-cyan);
+  border: 1px solid rgba(0, 255, 255, 0.5);
+  cursor: pointer;
+}
+
+.rot-btn:hover {
+  background: var(--neon-cyan);
+  color: #000;
+}
+
+.rot-btn.active {
+  background: var(--neon-cyan);
+  color: #000;
+  box-shadow: 0 0 8px var(--neon-cyan);
 }
 
 .plane-edge {
@@ -352,6 +389,21 @@ body.sim-mode .obj .grip {
 }
 
 /* ---------- figure panel ---------- */
+
+.bg-row {
+  display: grid;
+  grid-template-columns: 24px 84px 1fr 22px;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 11px;
+}
+
+.bg-row button:disabled,
+.bg-row select:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 
 .fig-row {
   display: grid;

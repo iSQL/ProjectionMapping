@@ -23,6 +23,10 @@
           <button id="tab-2d" class="tab active">2D MAPPING</button>
           <button id="tab-3d" class="tab">3D MAPPING</button>
         </div>
+        <div class="dash-row">
+          <button id="btn-zoom-out">− ZOOM OUT</button>
+          <button id="btn-zoom-in">+ ZOOM IN</button>
+        </div>
         <div class="side-section">
           <div class="pal-label">DRAW TOOL</div>
           <div class="pal-row">
@@ -31,8 +35,10 @@
             <button class="pal-btn" data-tool="stairs">STAIRS</button>
             <button class="pal-btn" data-tool="portal">PORTAL</button>
             <button class="pal-btn" data-tool="jumppad">JUMP PAD</button>
+            <button class="pal-btn" data-tool="photo">PHOTO</button>
           </div>
         </div>
+        <div id="bg-config" class="side-section"></div>
         <div id="obj-config" class="side-section hidden"></div>
         <div id="planes-config" class="side-section hidden"></div>
         <div id="figure-panel" class="side-section"></div>
@@ -41,6 +47,11 @@
             <button id="btn-save">SAVE PROFILE</button>
             <button id="btn-load">LOAD PROFILE</button>
           </div>
+          <div class="dash-row">
+            <button id="btn-export">EXPORT JSON</button>
+            <button id="btn-import">IMPORT JSON</button>
+          </div>
+          <input type="file" id="import-file" accept=".json,application/json" class="hidden" />
           <div class="dash-hint">
             <span><b>E</b> editor/simulation</span>
             <span><b>F</b> fullscreen</span>

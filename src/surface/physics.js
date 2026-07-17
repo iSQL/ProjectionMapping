@@ -5,7 +5,7 @@
 // Open edges hand runners to the neighboring surface via hooks.onExit.
 
 import Matter from 'matter-js';
-import { stairStepRects } from './objects.js';
+import { stairStepRects, toObjectLocal } from './objects.js';
 
 export const RUNNER_W = 16;
 export const RUNNER_H = 44;
@@ -44,19 +44,36 @@ export class SurfacePhysics {
     this.pads = [];
 
     for (const o of objects) {
+      const angle = ((o.data.angle ?? 0) * Math.PI) / 180;
       if (o.type === 'obstacle') {
         this.obstacleBodies.push(
           Matter.Bodies.rectangle(o.x + o.w / 2, o.y + o.h / 2, o.w, o.h, {
             isStatic: true,
             label: 'obstacle',
+            angle,
           })
         );
       } else if (o.type === 'stairs') {
+        // Each step is rotated with the stairs, orbiting the stairs center.
+        const cx = o.x + o.w / 2;
+        const cy = o.y + o.h / 2;
         for (const s of stairStepRects(o)) {
+          let sx = s.x + s.w / 2;
+          let sy = s.y + s.h / 2;
+          // Mirror step centers for flipped stairs (flips ascend direction).
+          if (o.data.flipX) sx = 2 * cx - sx;
+          if (o.data.flipY) sy = 2 * cy - sy;
+          if (angle) {
+            const dx = sx - cx;
+            const dy = sy - cy;
+            sx = cx + dx * Math.cos(angle) - dy * Math.sin(angle);
+            sy = cy + dx * Math.sin(angle) + dy * Math.cos(angle);
+          }
           this.stairBodies.push(
-            Matter.Bodies.rectangle(s.x + s.w / 2, s.y + s.h / 2, s.w, s.h, {
+            Matter.Bodies.rectangle(sx, sy, s.w, s.h, {
               isStatic: true,
               label: 'stairs',
+              angle,
             })
           );
         }
@@ -138,7 +155,12 @@ export class SurfacePhysics {
         Matter.Body.setVelocity(body, { x: 0, y: -CLIMB_SPEED });
         r.mode = 'climb';
         r.phase += 0.008 * dtMs;
-        if (feetY <= lad.y + 4 || !this.ladders.includes(lad)) {
+        // Top of the (possibly rotated) ladder's bounding box.
+        const la = ((lad.data.angle ?? 0) * Math.PI) / 180;
+        const ladTop =
+          lad.y + lad.h / 2 -
+          (lad.h * Math.abs(Math.cos(la)) + lad.w * Math.abs(Math.sin(la))) / 2;
+        if (feetY <= ladTop + 4 || !this.ladders.includes(lad)) {
           r.climbing = null;
           r.ladderCd = 120;
           // A ladder with a target plane hands the figure to the group
@@ -162,13 +184,10 @@ export class SurfacePhysics {
 
       // ---- portals ----------------------------------------------------
       if (r.portalCd === 0) {
-        const inPortal = this.portals.find(
-          (p) =>
-            body.position.x > p.x &&
-            body.position.x < p.x + p.w &&
-            feetY > p.y &&
-            body.position.y < p.y + p.h
-        );
+        const inPortal = this.portals.find((p) => {
+          const l = toObjectLocal(p, body.position.x, body.position.y);
+          return Math.abs(l.x) < p.w / 2 && Math.abs(l.y) < p.h / 2 + RUNNER_H / 2;
+        });
         if (inPortal && hooks.onPortal) {
           hooks.onPortal(r, inPortal);
           if (!this.runners.includes(r)) continue; // transferred away
@@ -177,12 +196,14 @@ export class SurfacePhysics {
 
       // ---- ladder entry -----------------------------------------------
       if (r.grounded && r.ladderCd === 0) {
-        const lad = this.ladders.find(
-          (l) =>
-            Math.abs(body.position.x - (l.x + l.w / 2)) < Math.max(10, l.w / 2) &&
-            feetY > l.y + 20 &&
-            feetY < l.y + l.h + 8
-        );
+        const lad = this.ladders.find((l) => {
+          const lf = toObjectLocal(l, body.position.x, feetY);
+          return (
+            Math.abs(lf.x) < Math.max(10, l.w / 2) &&
+            lf.y > -l.h / 2 + 20 &&
+            lf.y < l.h / 2 + 8
+          );
+        });
         if (lad) {
           r.climbing = lad;
           Matter.Body.setPosition(body, { x: lad.x + lad.w / 2, y: body.position.y });
@@ -192,13 +213,10 @@ export class SurfacePhysics {
 
       // ---- jump pads --------------------------------------------------
       if (r.grounded && r.padCd === 0) {
-        const pad = this.pads.find(
-          (p) =>
-            body.position.x > p.x &&
-            body.position.x < p.x + p.w &&
-            feetY > p.y - 6 &&
-            feetY < p.y + p.h + 10
-        );
+        const pad = this.pads.find((p) => {
+          const l = toObjectLocal(p, body.position.x, feetY);
+          return Math.abs(l.x) < p.w / 2 && l.y > -p.h / 2 - 8 && l.y < p.h / 2 + 12;
+        });
         if (pad) {
           Matter.Body.setVelocity(body, { x: body.velocity.x, y: -PAD_VY * r.jumpPower });
           r.padCd = 30;
