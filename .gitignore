@@ -1,0 +1,9 @@
+node_modules/
+
+# Local scratch: the design canvas working files and its published page
+design-work/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.log
