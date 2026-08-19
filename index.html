@@ -24,42 +24,83 @@
           <button id="tab-3d" class="tab">3D MAPPING</button>
         </div>
         <div class="dash-row">
-          <button id="btn-zoom-out">− ZOOM OUT</button>
+          <button id="btn-undo" disabled>&#10226; UNDO</button>
+          <button id="btn-redo" disabled>&#10227; REDO</button>
+        </div>
+        <div class="dash-row">
+          <button id="btn-calibrate">CALIBRATE</button>
+          <button id="btn-output">OUTPUT WINDOW</button>
+        </div>
+        <div class="dash-row">
+          <button id="btn-zoom-out">&minus; ZOOM OUT</button>
           <button id="btn-zoom-in">+ ZOOM IN</button>
         </div>
+
+        <section id="calibrate-section" class="side-section hidden">
+          <div class="sect-head sect-head-static"><span class="pal-label pal-label-hot">CALIBRATION</span></div>
+          <div id="calibrate-config"></div>
+        </section>
+
+        <section class="side-section collapsible" data-sect="scenes">
+          <div class="sect-head"><span class="caret"></span><span class="pal-label">SCENES</span></div>
+          <div id="scene-config" class="sect-body"></div>
+        </section>
         <div class="side-section">
           <div class="pal-label">DRAW TOOL</div>
           <div class="pal-row">
-            <button class="pal-btn active" data-tool="obstacle">OBSTACLE</button>
-            <button class="pal-btn" data-tool="ladder">LADDER</button>
-            <button class="pal-btn" data-tool="stairs">STAIRS</button>
-            <button class="pal-btn" data-tool="portal">PORTAL</button>
-            <button class="pal-btn" data-tool="jumppad">JUMP PAD</button>
-            <button class="pal-btn" data-tool="photo">PHOTO</button>
+            <button class="pal-btn active" data-tool="obstacle">OBSTACLE<span class="pal-key">1</span></button>
+            <button class="pal-btn" data-tool="ladder">LADDER<span class="pal-key">2</span></button>
+            <button class="pal-btn" data-tool="stairs">STAIRS<span class="pal-key">3</span></button>
+            <button class="pal-btn" data-tool="portal">PORTAL<span class="pal-key">4</span></button>
+            <button class="pal-btn" data-tool="jumppad">JUMP PAD<span class="pal-key">5</span></button>
+            <button class="pal-btn" data-tool="photo">PHOTO<span class="pal-key">6</span></button>
           </div>
         </div>
-        <div id="bg-config" class="side-section"></div>
-        <div id="obj-config" class="side-section hidden"></div>
-        <div id="planes-config" class="side-section hidden"></div>
-        <div id="figure-panel" class="side-section"></div>
+
+        <section class="side-section collapsible" data-sect="bg">
+          <div class="sect-head"><span class="caret"></span><span class="pal-label">PLANE IMAGE</span></div>
+          <div id="bg-config" class="sect-body"></div>
+        </section>
+
+        <section id="obj-section" class="side-section collapsible hidden" data-sect="obj">
+          <div class="sect-head"><span class="caret"></span><span class="pal-label" id="obj-title">SELECTED OBJECT</span></div>
+          <div id="obj-config" class="sect-body"></div>
+        </section>
+
+        <section id="planes-section" class="side-section collapsible hidden" data-sect="planes">
+          <div class="sect-head"><span class="caret"></span><span class="pal-label">PLANES</span></div>
+          <div id="planes-config" class="sect-body"></div>
+        </section>
+
+        <section class="side-section collapsible" data-sect="figures">
+          <div class="sect-head"><span class="caret"></span><span class="pal-label">FIGURES</span></div>
+          <div id="figure-panel" class="sect-body"></div>
+        </section>
+
         <div class="side-section">
           <div class="dash-row">
-            <button id="btn-save">SAVE PROFILE</button>
-            <button id="btn-load">LOAD PROFILE</button>
-          </div>
-          <div class="dash-row">
+            <button id="btn-save">SAVE SCENE</button>
             <button id="btn-export">EXPORT JSON</button>
             <button id="btn-import">IMPORT JSON</button>
           </div>
           <input type="file" id="import-file" accept=".json,application/json" class="hidden" />
+          <div class="store-row">
+            <span>STORAGE</span>
+            <span class="store-bar"><span id="store-fill"></span></span>
+            <span id="store-text">&mdash;</span>
+          </div>
           <div class="dash-hint">
-            <span><b>E</b> editor/simulation</span>
-            <span><b>F</b> fullscreen</span>
+            <span><b>1</b>&ndash;<b>6</b> draw tool &middot; in a show, scene cue</span>
+            <span><b>Ctrl+Z</b> undo &middot; <b>Ctrl+Shift+Z</b> redo</span>
+            <span><b>Ctrl+D</b> duplicate &middot; <b>arrows</b> nudge</span>
+            <span><b>shift+click</b> add to selection</span>
+            <span><b>C</b> calibration &middot; <b>O</b> output window</span>
+            <span><b>E</b> editor/simulation &middot; <b>F</b> fullscreen</span>
+            <span>in a show: <b>H</b> hud &middot; <b>B</b> blackout &middot; <b>space</b> pause</span>
             <span><b>Del</b> remove selected object</span>
             <span>drag on stage: draw selected tool</span>
-            <span>portals pair up in draw order</span>
             <span>stairs ascend in drag direction</span>
-            <span>figures can't jump obstacles — give them pads/ladders</span>
+            <span>figures can't jump obstacles &mdash; give them pads/ladders</span>
           </div>
         </div>
       </aside>

@@ -13,7 +13,7 @@
 
 import { getState } from '../state.js';
 
-const MIN_SIZE = 12;
+export const MIN_SIZE = 12;
 
 // Global across all surfaces so portal draw-order pairing spans surfaces.
 let seqCounter = 1;
@@ -53,7 +53,8 @@ export class ObjectManager {
     this.warp = warp;
     this.onChange = onChange;
     this.objects = []; // { seq, type, x, y, w, h, data, el }
-    this.selected = null;
+    this.selected = null; // primary selection (the last one clicked)
+    this.selection = []; // everything selected on this surface, primary included
 
     this.initDraw();
     window.addEventListener('keydown', (e) => {
@@ -125,20 +126,28 @@ export class ObjectManager {
     this.objects.push(obj);
     this.position(obj);
 
-    // Move by dragging the body.
+    // Move by dragging the body. Shift-click adds to the selection instead,
+    // and dragging any selected object moves the whole selection.
     el.addEventListener('pointerdown', (e) => {
       if (e.target === grip) return;
       e.preventDefault();
       e.stopPropagation();
-      this.select(obj);
+      if (e.shiftKey) {
+        this.toggleInSelection(obj);
+        return;
+      }
+      if (!this.selection.includes(obj)) this.select(obj);
       el.setPointerCapture(e.pointerId);
       const startP = this.warp.toStageSpace(e.clientX, e.clientY);
-      const orig = { x: obj.x, y: obj.y };
+      const moving = this.selection.length ? [...this.selection] : [obj];
+      const orig = moving.map((o) => ({ o, x: o.x, y: o.y }));
       const move = (ev) => {
         const p = this.warp.toStageSpace(ev.clientX, ev.clientY);
-        obj.x = orig.x + (p.x - startP.x);
-        obj.y = orig.y + (p.y - startP.y);
-        this.position(obj);
+        for (const m of orig) {
+          m.o.x = m.x + (p.x - startP.x);
+          m.o.y = m.y + (p.y - startP.y);
+          this.position(m.o);
+        }
       };
       const up = () => {
         el.removeEventListener('pointermove', move);
@@ -188,22 +197,94 @@ export class ObjectManager {
   }
 
   select(obj) {
-    this.selected?.el.classList.remove('selected');
-    this.selected = obj;
-    obj?.el.classList.add('selected');
-    this.onSelect?.(obj);
+    this.setSelection(obj ? [obj] : [], obj);
+  }
+
+  toggleInSelection(obj) {
+    const next = this.selection.includes(obj)
+      ? this.selection.filter((o) => o !== obj)
+      : [...this.selection, obj];
+    this.setSelection(next, next[next.length - 1] ?? null);
+  }
+
+  setSelection(list, primary = null) {
+    for (const o of this.selection) o.el.classList.remove('selected', 'co-selected');
+    this.selection = [...list];
+    this.selected = primary ?? this.selection[this.selection.length - 1] ?? null;
+    for (const o of this.selection) {
+      o.el.classList.add(o === this.selected ? 'selected' : 'co-selected');
+    }
+    this.onSelect?.(this.selected);
   }
 
   deleteSelected() {
-    if (!this.selected) return;
-    this.remove(this.selected);
-    this.selected = null;
+    if (!this.selection.length) return;
+    for (const o of this.selection) this.remove(o);
+    this.setSelection([]);
     this.notify();
+  }
+
+  // Copy the selection a little down and to the right, and select the copies
+  // so a duplicate can be dragged straight into place.
+  duplicateSelected() {
+    if (!this.selection.length) return [];
+    const copies = this.selection.map((o) =>
+      this.add({ type: o.type, x: o.x + 14, y: o.y + 14, w: o.w, h: o.h, data: { ...o.data } }, false)
+    );
+    // A copied portal cannot inherit its original's explicit partner.
+    for (const c of copies) if (c.type === 'portal') c.data.pair = null;
+    this.setSelection(copies);
+    this.notify();
+    return copies;
+  }
+
+  // Nudge every selected object; used by the arrow keys.
+  nudgeSelected(dx, dy) {
+    if (!this.selection.length) return false;
+    for (const o of this.selection) {
+      o.x += dx;
+      o.y += dy;
+      this.position(o);
+    }
+    this.notify();
+    return true;
+  }
+
+  // Align the selection inside its own bounding box.
+  alignSelected(edge) {
+    if (this.selection.length < 2) return false;
+    const box = this.selectionBounds();
+    for (const o of this.selection) {
+      if (edge === 'left') o.x = box.x;
+      else if (edge === 'right') o.x = box.x + box.w - o.w;
+      else if (edge === 'centerX') o.x = box.x + (box.w - o.w) / 2;
+      else if (edge === 'top') o.y = box.y;
+      else if (edge === 'bottom') o.y = box.y + box.h - o.h;
+      else if (edge === 'centerY') o.y = box.y + (box.h - o.h) / 2;
+      this.position(o);
+    }
+    this.notify();
+    return true;
+  }
+
+  selectionBounds() {
+    const xs = this.selection.map((o) => o.x);
+    const ys = this.selection.map((o) => o.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return {
+      x,
+      y,
+      w: Math.max(...this.selection.map((o) => o.x + o.w)) - x,
+      h: Math.max(...this.selection.map((o) => o.y + o.h)) - y,
+    };
   }
 
   remove(obj) {
     obj.el.remove();
     this.objects = this.objects.filter((o) => o !== obj);
+    this.selection = this.selection.filter((o) => o !== obj);
+    if (this.selected === obj) this.selected = null;
   }
 
   serialize() {

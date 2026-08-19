@@ -34,11 +34,6 @@ export class FigurePanel {
   rebuild() {
     this.el.replaceChildren();
 
-    const title = document.createElement('div');
-    title.className = 'pal-label';
-    title.textContent = 'FIGURES';
-    this.el.appendChild(title);
-
     const group = this.group();
     group.allRunners().forEach((runner, i) => {
       this.el.appendChild(this.buildRow(runner, i, group));

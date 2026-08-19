@@ -62,6 +62,7 @@ export class QuadWarp {
     this.handleLayer = handleLayer;
     this.w = w;
     this.h = h;
+    this.initialViewRect = viewRect; // kept so RESET QUAD has somewhere to go
     this.corners = this.defaultCorners(viewRect);
     this.handles = [];
 

@@ -4,6 +4,7 @@
 
 import { PLANE_NAMES } from '../engine3d/engine3d.js';
 import { pickImage } from '../imageUtil.js';
+import { MIN_SIZE } from '../surface/objects.js';
 
 const TYPE_LABELS = {
   obstacle: 'OBSTACLE',
@@ -15,10 +16,18 @@ const TYPE_LABELS = {
 };
 
 export class ObjectPanel {
-  constructor(el, { onChange }) {
+  constructor(el, { groups, onChange }) {
     this.el = el;
+    this.section = document.getElementById('obj-section');
+    this.titleEl = document.getElementById('obj-title');
+    this.groups = groups; // { '2d': SurfaceGroup, '3d': SurfaceGroup }
     this.onChange = onChange;
     this.current = null; // { obj, manager, is3d, surfIdx }
+    this.fields = null; // { x, y, w, h } number inputs
+  }
+
+  group() {
+    return this.groups[this.current?.is3d ? '3d' : '2d'];
   }
 
   // Called by the selection wiring. null hides the panel.
@@ -29,17 +38,37 @@ export class ObjectPanel {
 
   rebuild() {
     this.el.replaceChildren();
+    this.fields = null;
     if (!this.current) {
-      this.el.classList.add('hidden');
+      this.section.classList.add('hidden');
       return;
     }
-    this.el.classList.remove('hidden');
+    this.section.classList.remove('hidden');
+    // A selection is worth seeing even if the section was folded away.
+    this.section.classList.remove('collapsed');
     const { obj, manager, is3d } = this.current;
+    const many = manager.selection.length > 1;
 
-    const title = document.createElement('div');
-    title.className = 'pal-label';
-    title.textContent = `SELECTED: ${TYPE_LABELS[obj.type] ?? obj.type.toUpperCase()}`;
-    this.el.appendChild(title);
+    this.titleEl.textContent = many
+      ? `SELECTED: ${manager.selection.length} OBJECTS`
+      : `SELECTED: ${TYPE_LABELS[obj.type] ?? obj.type.toUpperCase()}`;
+
+    this.el.appendChild(this.buildActionRow(manager, many));
+
+    // With several objects selected, only the group operations apply.
+    if (many) {
+      this.el.appendChild(this.buildAlignRows(manager));
+      const hint = document.createElement('div');
+      hint.className = 'dash-hint';
+      const line = document.createElement('span');
+      line.textContent = 'shift-click an object to add or remove it';
+      hint.appendChild(line);
+      this.el.appendChild(hint);
+      return;
+    }
+
+    // Position and size as numbers, in surface (design-resolution) space.
+    this.el.appendChild(this.buildTransformRow(obj, manager));
 
     // Visible in simulation mode.
     const visRow = document.createElement('label');
@@ -129,6 +158,11 @@ export class ObjectPanel {
       this.el.appendChild(row);
     }
 
+    // Portal pairing: explicit beats the draw-order fallback.
+    if (obj.type === 'portal') {
+      this.el.appendChild(this.buildPortalRow(obj));
+    }
+
     // Ladder exit plane (3D mode only).
     if (obj.type === 'ladder' && is3d) {
       const row = document.createElement('div');
@@ -155,6 +189,152 @@ export class ObjectPanel {
       });
       row.append(label, select);
       this.el.appendChild(row);
+    }
+  }
+
+  buildActionRow(manager, many) {
+    const row = document.createElement('div');
+    row.className = 'dash-row';
+
+    const dup = document.createElement('button');
+    dup.textContent = many ? 'DUPLICATE ALL' : 'DUPLICATE';
+    dup.title = 'Ctrl+D';
+    dup.addEventListener('click', () => {
+      manager.duplicateSelected();
+      this.onChange?.();
+    });
+
+    const del = document.createElement('button');
+    del.textContent = many ? 'DELETE ALL' : 'DELETE';
+    del.title = 'Del';
+    del.addEventListener('click', () => {
+      manager.deleteSelected();
+      this.onChange?.();
+    });
+
+    row.append(dup, del);
+    return row;
+  }
+
+  buildAlignRows(manager) {
+    const wrap = document.createElement('div');
+    const label = document.createElement('div');
+    label.className = 'pal-label';
+    label.textContent = 'ALIGN';
+    wrap.appendChild(label);
+
+    const grid = document.createElement('div');
+    grid.className = 'pal-row';
+    for (const [edge, text] of [
+      ['left', 'LEFT'],
+      ['centerX', 'CENTRE X'],
+      ['right', 'RIGHT'],
+      ['top', 'TOP'],
+      ['centerY', 'CENTRE Y'],
+      ['bottom', 'BOTTOM'],
+    ]) {
+      const btn = document.createElement('button');
+      btn.className = 'pal-btn';
+      btn.style.justifyContent = 'center';
+      btn.textContent = text;
+      btn.addEventListener('click', () => {
+        manager.alignSelected(edge);
+        this.onChange?.();
+      });
+      grid.appendChild(btn);
+    }
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  buildPortalRow(obj) {
+    const group = this.group();
+    const wrap = document.createElement('div');
+
+    const row = document.createElement('div');
+    row.className = 'obj-cfg-row';
+    const label = document.createElement('span');
+    label.textContent = 'LEADS TO';
+    const select = document.createElement('select');
+    select.className = 'fig-select';
+
+    const auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = 'AUTO (DRAW ORDER)';
+    select.appendChild(auto);
+
+    for (const p of group.allPortals()) {
+      if (p.obj === obj) continue;
+      const opt = document.createElement('option');
+      opt.value = String(p.obj.seq);
+      const where = group.surfaces.length > 1 ? ` — PLANE ${PLANE_NAMES[p.surfIdx]}` : '';
+      opt.textContent = `PORTAL P${p.obj.seq}${where}`;
+      select.appendChild(opt);
+    }
+    select.value = obj.data.pair != null ? String(obj.data.pair) : '';
+    select.addEventListener('change', () => {
+      group.setPortalPair(obj, select.value === '' ? null : Number(select.value));
+      this.rebuild();
+      this.onChange?.();
+    });
+    row.append(label, select);
+    wrap.appendChild(row);
+
+    const hint = document.createElement('div');
+    hint.className = 'dash-hint';
+    const line = document.createElement('span');
+    line.textContent = obj.data.pairNo
+      ? `this is P${obj.seq}, in pair ${obj.data.pairNo}`
+      : `this is P${obj.seq}, currently unpaired and inert`;
+    hint.appendChild(line);
+    wrap.appendChild(hint);
+    return wrap;
+  }
+
+  buildTransformRow(obj, manager) {
+    const row = document.createElement('div');
+    row.className = 'obj-num-row';
+    this.fields = {};
+
+    for (const key of ['x', 'y', 'w', 'h']) {
+      const wrap = document.createElement('label');
+      wrap.className = 'obj-num';
+      const label = document.createElement('span');
+      label.textContent = key.toUpperCase();
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.step = '1';
+      input.value = Math.round(obj[key]);
+      input.addEventListener('change', () => {
+        const v = Math.round(parseFloat(input.value));
+        if (!Number.isFinite(v)) {
+          input.value = Math.round(obj[key]);
+          return;
+        }
+        // Width and height keep the same floor the draw and resize
+        // interactions enforce, so a typed value can't produce an
+        // object too small to grab again.
+        obj[key] = key === 'w' || key === 'h' ? Math.max(MIN_SIZE, v) : v;
+        input.value = obj[key];
+        manager.position(obj);
+        manager.notify();
+        this.onChange?.();
+      });
+      wrap.append(label, input);
+      this.fields[key] = input;
+      row.appendChild(wrap);
+    }
+    return row;
+  }
+
+  // Keep the numbers in step with dragging on the stage, without stealing
+  // a value the user is part-way through typing.
+  syncFields() {
+    if (!this.fields || !this.current) return;
+    const { obj } = this.current;
+    for (const [key, input] of Object.entries(this.fields)) {
+      if (document.activeElement === input) continue;
+      input.value = Math.round(obj[key]);
     }
   }
 }

@@ -49,8 +49,8 @@ export class SurfaceGroup {
     });
   }
 
-  render(timeMs) {
-    for (const surf of this.surfaces) surf.render(timeMs);
+  render(timeMs, opts) {
+    for (const surf of this.surfaces) surf.render(timeMs, opts);
   }
 
   handleExit(runner, side, idx) {
@@ -134,7 +134,7 @@ export class SurfaceGroup {
     for (const config of list) this.addRunner(config);
   }
 
-  // All portals across the group ordered by creation; pair i with i^1.
+  // All portals across the group ordered by creation.
   allPortals() {
     const list = [];
     this.surfaces.forEach((surf, idx) => {
@@ -146,19 +146,78 @@ export class SurfaceGroup {
     return list;
   }
 
-  recomputePortalPairs() {
+  // Resolve who leads where. A portal can name its partner explicitly
+  // (data.pair holds the partner's seq, and both sides must agree); whatever
+  // is left over still pairs off in draw order, as it always did.
+  portalPairs() {
     const portals = this.allPortals();
-    portals.forEach((p, i) => {
-      const pairIdx = Math.floor(i / 2);
-      const partner = portals[i ^ 1];
-      p.obj.data.color = partner ? PORTAL_PAIR_COLORS[pairIdx % PORTAL_PAIR_COLORS.length] : '#666666';
-    });
+    const bySeq = new Map(portals.map((p) => [p.obj.seq, p]));
+    const partner = new Map();
+    for (const p of portals) {
+      if (partner.has(p)) continue;
+      const want = p.obj.data.pair;
+      if (want == null) continue;
+      const q = bySeq.get(want);
+      if (q && q !== p && q.obj.data.pair === p.obj.seq) {
+        partner.set(p, q);
+        partner.set(q, p);
+      }
+    }
+    const rest = portals.filter((p) => !partner.has(p));
+    for (let i = 0; i + 1 < rest.length; i += 2) {
+      partner.set(rest[i], rest[i + 1]);
+      partner.set(rest[i + 1], rest[i]);
+    }
+    return { portals, partner };
+  }
+
+  // Link two portals explicitly, dropping whatever either was pointing at.
+  setPortalPair(objA, seqB) {
+    const all = this.allPortals().map((p) => p.obj);
+    const dropLinksTo = (seq) => {
+      for (const o of all) if (o.data.pair === seq) o.data.pair = null;
+    };
+    dropLinksTo(objA.data.pair);
+    dropLinksTo(objA.seq);
+    objA.data.pair = null;
+    if (seqB != null) {
+      const objB = all.find((o) => o.seq === seqB);
+      if (objB && objB !== objA) {
+        dropLinksTo(objB.data.pair);
+        dropLinksTo(objB.seq);
+        objA.data.pair = objB.seq;
+        objB.data.pair = objA.seq;
+      }
+    }
+    this.recomputePortalPairs();
+  }
+
+  recomputePortalPairs() {
+    const { portals, partner } = this.portalPairs();
+    const numbers = new Map();
+    let pairNo = 0;
+    for (const p of portals) {
+      const q = partner.get(p);
+      if (!q) {
+        p.obj.data.color = '#666666';
+        p.obj.data.pairNo = null;
+        continue;
+      }
+      if (!numbers.has(p)) {
+        pairNo++;
+        numbers.set(p, pairNo);
+        numbers.set(q, pairNo);
+      }
+      const n = numbers.get(p);
+      p.obj.data.pairNo = n;
+      p.obj.data.color = PORTAL_PAIR_COLORS[(n - 1) % PORTAL_PAIR_COLORS.length];
+    }
   }
 
   handlePortal(runner, portal, idx) {
-    const portals = this.allPortals();
-    const i = portals.findIndex((p) => p.obj === portal);
-    const partner = portals[i ^ 1];
+    const { portals, partner: partnerOf } = this.portalPairs();
+    const self = portals.find((p) => p.obj === portal);
+    const partner = self && partnerOf.get(self);
     if (!partner) return; // unpaired portal is inert
 
     runner.portalCd = 100;

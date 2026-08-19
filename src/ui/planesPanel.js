@@ -8,24 +8,20 @@ import { PLANE_NAMES } from '../engine3d/engine3d.js';
 export class PlanesPanel {
   constructor(el, engine3d, { onChange }) {
     this.el = el;
+    this.section = document.getElementById('planes-section');
     this.engine = engine3d;
     this.onChange = onChange;
 
     subscribe((state) => {
-      this.el.classList.toggle('hidden', state.mode !== '3d');
+      this.section.classList.toggle('hidden', state.mode !== '3d');
       if (state.mode !== '3d' && this.engine.linkMode) this.engine.setLinkMode(false);
     });
-    this.el.classList.toggle('hidden', getState().mode !== '3d');
+    this.section.classList.toggle('hidden', getState().mode !== '3d');
     this.rebuild();
   }
 
   rebuild() {
     this.el.replaceChildren();
-
-    const title = document.createElement('div');
-    title.className = 'pal-label';
-    title.textContent = 'PLANES';
-    this.el.appendChild(title);
 
     this.engine.group.topology.forEach((topo, i) => {
       const row = document.createElement('div');

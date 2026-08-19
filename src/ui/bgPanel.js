@@ -24,11 +24,6 @@ export class BgPanel {
   rebuild() {
     this.el.replaceChildren();
 
-    const title = document.createElement('div');
-    title.className = 'pal-label';
-    title.textContent = 'PLANE IMAGE';
-    this.el.appendChild(title);
-
     const mode = getState().mode;
     const surfaces = this.groups[mode].surfaces;
     surfaces.forEach((surf, i) => {
